@@ -1,157 +1,116 @@
 'use client';
 
-import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Copy, Check } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import ReactMarkdown from 'react-markdown';
+import { memo, useState } from 'react';
+import { AlertCircle, Bot, Check, Copy, RefreshCw, User } from 'lucide-react';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { Components } from 'react-markdown';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { useTheme } from 'next-themes';
-
-interface Message {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  timestamp: Date;
-}
+import { Button } from '@/components/ui/button';
+import { CodeBlock } from '@/components/code-block';
+import { cn } from '@/lib/utils';
+import type { Message } from '@/lib/chat';
 
 interface MessageBubbleProps {
   message: Message;
-  onCopy: (content: string) => void;
+  onCopy: (content: string) => Promise<boolean>;
+  onRegenerate?: () => void;
 }
 
-export function MessageBubble({ message, onCopy }: MessageBubbleProps) {
-  const { theme } = useTheme();
-  const isUser = message.role === 'user';
-  const [copied, setCopied] = useState(false);
+const markdownComponents: Components = {
+  pre: ({ children }) => <>{children}</>,
+  code({ className, children, ...props }) {
+    const text = String(children).replace(/\n$/, '');
+    const match = /language-([\w-]+)/.exec(className ?? '');
+    if (match || text.includes('\n')) {
+      return <CodeBlock language={match?.[1] ?? 'text'} code={text} />;
+    }
+    return (
+      <code className={className} {...props}>
+        {children}
+      </code>
+    );
+  },
+  a: ({ children, href }) => (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  ),
+  table: ({ children }) => (
+    <div className="overflow-x-auto">
+      <table>{children}</table>
+    </div>
+  ),
+};
 
-  const handleCopy = () => {
-    onCopy(message.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+function MessageBubbleBase({ message, onCopy, onRegenerate }: MessageBubbleProps) {
+  const [copied, setCopied] = useState(false);
+  const isUser = message.role === 'user';
+
+  const handleCopy = async () => {
+    if (await onCopy(message.content)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
-      className={`flex items-start space-x-4 w-full ${isUser ? 'flex-row-reverse space-x-reverse' : ''}`}
-    >
-      <div className="text-3xl flex-shrink-0">
-        {isUser ? '👤' : '🤖'}
+    <div className={cn('flex w-full animate-fade-up items-start gap-3', isUser && 'flex-row-reverse')}>
+      <div
+        className={cn(
+          'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
+          isUser ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground',
+        )}
+        aria-hidden="true"
+      >
+        {isUser ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
       </div>
-      
-      <div className={`flex-1 max-w-4xl ${isUser ? 'flex justify-end' : ''}`}>
-        <div className={`${isUser ? 'bg-transparent' : 'bg-transparent'} rounded-lg p-4 w-full overflow-x-auto`}>
-          <div className="flex flex-col space-y-3">
-            <div className="min-w-0 overflow-x-auto">
-              {isUser ? (
-                <p className={`text-sm leading-relaxed whitespace-pre-wrap text-foreground/90 font-medium ${isUser ? 'text-right' : 'text-left'}`}>
-                  {message.content}
-                </p>
-              ) : (
-                <div className="prose prose-sm dark:prose-invert max-w-none overflow-x-auto">
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      code({ node, inline, className, children, ...props }: any) {
-                        const match = /language-(\w+)/.exec(className || '');
-                        return !inline && match ? (
-                          <div className="overflow-x-auto">
-                            <SyntaxHighlighter
-                              style={theme === 'dark' ? oneDark : oneLight}
-                              language={match[1]}
-                              PreTag="div"
-                              className="rounded-md"
-                              {...props}
-                            >
-                              {String(children).replace(/\n$/, '')}
-                            </SyntaxHighlighter>
-                          </div>
-                        ) : (
-                          <code className={className} {...props}>
-                            {children}
-                          </code>
-                        );
-                      },
-                      h1: ({ children }) => (
-                        <h1 className="text-xl font-bold mt-6 mb-4 text-foreground/95">
-                          {children}
-                        </h1>
-                      ),
-                      h2: ({ children }) => (
-                        <h2 className="text-lg font-semibold mt-5 mb-3 text-foreground/95">
-                          {children}
-                        </h2>
-                      ),
-                      h3: ({ children }) => (
-                        <h3 className="text-base font-medium mt-4 mb-2 text-foreground/95">
-                          {children}
-                        </h3>
-                      ),
-                      p: ({ children }) => (
-                        <p className="mb-3 leading-relaxed text-foreground/85">
-                          {children}
-                        </p>
-                      ),
-                      strong: ({ children }) => (
-                        <strong className="font-semibold text-foreground/95">
-                          {children}
-                        </strong>
-                      ),
-                      ul: ({ children }) => (
-                        <ul className="list-disc list-inside mb-3 space-y-1 text-foreground/85">
-                          {children}
-                        </ul>
-                      ),
-                      ol: ({ children }) => (
-                        <ol className="list-decimal list-inside mb-3 space-y-1 text-foreground/85">
-                          {children}
-                        </ol>
-                      ),
-                      li: ({ children }) => (
-                        <li className="leading-relaxed">{children}</li>
-                      ),
-                      blockquote: ({ children }) => (
-                        <blockquote className="border-l-4 border-border/50 pl-4 italic text-muted-foreground/80 mb-3">
-                          {children}
-                        </blockquote>
-                      ),
-                    }}
-                  >
-                    {message.content}
-                  </ReactMarkdown>
-                </div>
-              )}
+
+      <div className={cn('min-w-0 max-w-[85%]', isUser && 'flex flex-col items-end')}>
+        <div
+          className={cn(
+            'min-w-0 rounded-2xl px-4 py-2.5 text-sm',
+            isUser ? 'bg-primary/10' : 'bg-transparent px-0 py-1',
+            message.isError && 'border border-destructive/40 bg-destructive/10 px-4 text-destructive',
+          )}
+        >
+          {isUser || message.isError ? (
+            <p className="flex items-start gap-2 whitespace-pre-wrap break-words leading-relaxed">
+              {message.isError && <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />}
+              <span>{message.content}</span>
+            </p>
+          ) : (
+            <div className="prose prose-sm max-w-none break-words dark:prose-invert prose-p:leading-relaxed prose-pre:bg-transparent prose-pre:p-0 prose-code:before:content-none prose-code:after:content-none prose-code:rounded prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:font-normal">
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                {message.content}
+              </ReactMarkdown>
             </div>
-            
-            <div className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 px-3 text-xs opacity-60 hover:opacity-100 transition-all"
-                onClick={handleCopy}
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-3 w-3 text-green-500" />
-                    {isUser && <span className="ml-1 text-green-500">Copied!</span>}
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3" />
-                    {isUser && <span className="ml-1">Copy</span>}
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
+          )}
+        </div>
+
+        <div className="mt-1 flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs opacity-60 hover:opacity-100"
+            onClick={handleCopy}
+            aria-label="Copy message"
+          >
+            {copied ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
+          </Button>
+          {onRegenerate && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs opacity-60 hover:opacity-100"
+              onClick={onRegenerate}
+              aria-label="Regenerate response"
+            >
+              <RefreshCw className="h-3 w-3" />
+            </Button>
+          )}
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }
+
+export const MessageBubble = memo(MessageBubbleBase);

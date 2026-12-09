@@ -1,27 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  PanelLeft, 
-  Plus, 
-  MessageSquare, 
-  Trash2, 
-  Edit3,
-  Check,
-  X
-} from 'lucide-react';
+import { Check, Edit3, MessageSquare, PanelLeftClose, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-
-interface Chat {
-  id: string;
-  title: string;
-  timestamp: Date;
-  messageCount: number;
-}
+import type { Chat } from '@/lib/chat';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -32,6 +15,14 @@ interface SidebarProps {
   onNewChat: () => void;
   onDeleteChat: (chatId: string) => void;
   onRenameChat: (chatId: string, newTitle: string) => void;
+}
+
+function formatDate(timestamp: number): string {
+  const days = Math.floor((Date.now() - timestamp) / 86_400_000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  return new Date(timestamp).toLocaleDateString();
 }
 
 export function Sidebar({
@@ -46,91 +37,66 @@ export function Sidebar({
 }: SidebarProps) {
   const [editingChat, setEditingChat] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
 
-  const handleStartEdit = (chat: Chat) => {
+  const startEdit = (chat: Chat) => {
+    setConfirmingDelete(null);
     setEditingChat(chat.id);
     setEditTitle(chat.title);
   };
 
-  const handleSaveEdit = () => {
-    if (editingChat && editTitle.trim()) {
-      onRenameChat(editingChat, editTitle.trim());
-    }
+  const saveEdit = () => {
+    if (editingChat && editTitle.trim()) onRenameChat(editingChat, editTitle);
     setEditingChat(null);
     setEditTitle('');
   };
 
-  const handleCancelEdit = () => {
+  const cancelEdit = () => {
     setEditingChat(null);
     setEditTitle('');
-  };
-
-  const formatDate = (date: Date) => {
-    const now = new Date();
-    const diff = now.getTime() - date.getTime();
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-    
-    if (days === 0) return 'Today';
-    if (days === 1) return 'Yesterday';
-    if (days < 7) return `${days} days ago`;
-    return date.toLocaleDateString();
   };
 
   return (
     <>
-      {/* Overlay for mobile */}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 z-40 lg:hidden"
-            onClick={onToggle}
-          />
+      <div
+        className={cn(
+          'fixed inset-0 z-40 bg-black/50 transition-opacity duration-300 lg:hidden',
+          isOpen ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
-      </AnimatePresence>
+        onClick={onToggle}
+        aria-hidden="true"
+      />
 
-      {/* Sidebar */}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ x: -300 }}
-            animate={{ x: 0 }}
-            exit={{ x: -300 }}
-            transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-            className="fixed left-0 top-0 h-full w-80 bg-background/95 backdrop-blur-sm border-r border-border/30 z-50 flex flex-col"
-          >
-            {/* Header */}
-            <div className="p-4 border-b border-border/30">
-              <div className="flex items-center justify-between mb-4">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={onToggle}
-                  className="lg:hidden"
-                >
-                  <PanelLeft className="h-5 w-5" />
+      <aside
+        className={cn(
+          'fixed left-0 top-0 z-50 flex h-full w-80 max-w-[85vw] flex-col border-r border-border/50 bg-background transition-[transform,visibility] duration-300',
+          isOpen ? 'visible translate-x-0' : 'invisible -translate-x-full',
+        )}
+        aria-label="Chat history"
+        aria-hidden={!isOpen}
+      >
+            <div className="border-b border-border/50 p-4">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-lg font-semibold">Chat History</h2>
+                <Button variant="ghost" size="icon" onClick={onToggle} aria-label="Close sidebar">
+                  <PanelLeftClose className="h-5 w-5" />
                 </Button>
-                <h2 className="text-lg font-semibold text-foreground/90">Chat History</h2>
               </div>
-              
               <Button
                 onClick={onNewChat}
-                className="w-full justify-start bg-transparent border-border/30 hover:bg-muted/50"
+                className="w-full justify-start"
                 variant="outline"
               >
-                <Plus className="h-4 w-4 mr-2" />
+                <Plus className="mr-2 h-4 w-4" />
                 New Chat
               </Button>
             </div>
 
-            {/* Chat List */}
-            <ScrollArea className="flex-1 p-2">
+            <div className="flex-1 overflow-y-auto p-2">
               <div className="space-y-1">
                 {chats.length === 0 ? (
-                  <div className="text-center text-muted-foreground/60 py-8">
-                    <MessageSquare className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                  <div className="py-8 text-center text-muted-foreground">
+                    <MessageSquare className="mx-auto mb-2 h-8 w-8 opacity-50" />
                     <p className="text-sm">No chats yet</p>
                   </div>
                 ) : (
@@ -138,87 +104,102 @@ export function Sidebar({
                     <div
                       key={chat.id}
                       className={cn(
-                        "group relative rounded-lg p-3 cursor-pointer transition-colors hover:bg-muted/30",
-                        activeChat === chat.id && "bg-muted/50"
+                        'group relative rounded-lg transition-colors hover:bg-muted/50 focus-within:bg-muted/50',
+                        activeChat === chat.id && 'bg-muted',
                       )}
-                      onClick={() => onChatSelect(chat.id)}
                     >
                       {editingChat === chat.id ? (
-                        <div className="flex items-center space-x-2" onClick={(e) => e.stopPropagation()}>
-                          <Input
+                        <div className="flex items-center gap-1 p-2">
+                          <input
                             value={editTitle}
                             onChange={(e) => setEditTitle(e.target.value)}
-                            className="h-8 text-sm bg-transparent border-border/30"
+                            maxLength={80}
+                            aria-label="Chat title"
+                            className="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleSaveEdit();
-                              if (e.key === 'Escape') handleCancelEdit();
+                              if (e.key === 'Enter') saveEdit();
+                              if (e.key === 'Escape') cancelEdit();
                             }}
                             autoFocus
                           />
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-6 w-6"
-                            onClick={handleSaveEdit}
-                          >
-                            <Check className="h-3 w-3" />
+                          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={saveEdit} aria-label="Save title">
+                            <Check className="h-3.5 w-3.5" />
                           </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-6 w-6"
-                            onClick={handleCancelEdit}
-                          >
-                            <X className="h-3 w-3" />
+                          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={cancelEdit} aria-label="Cancel rename">
+                            <X className="h-3.5 w-3.5" />
                           </Button>
                         </div>
-                      ) : (
-                        <>
-                          <div className="flex items-start justify-between">
-                            <div className="flex-1 min-w-0">
-                              <h3 className="text-sm font-medium truncate text-foreground/90">
-                                {chat.title}
-                              </h3>
-                              <p className="text-xs text-muted-foreground/60 mt-1">
-                                {chat.messageCount} messages
-                              </p>
-                            </div>
-                            
-                            <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-6 w-6"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleStartEdit(chat);
-                                }}
-                              >
-                                <Edit3 className="h-3 w-3" />
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-6 w-6 text-destructive hover:text-destructive"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onDeleteChat(chat.id);
-                                }}
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </Button>
-                            </div>
+                      ) : confirmingDelete === chat.id ? (
+                        <div className="flex items-center justify-between gap-2 p-3">
+                          <span className="text-sm text-destructive">Delete this chat?</span>
+                          <div className="flex gap-1">
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-destructive"
+                              onClick={() => {
+                                setConfirmingDelete(null);
+                                onDeleteChat(chat.id);
+                              }}
+                              aria-label="Confirm delete"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              onClick={() => setConfirmingDelete(null)}
+                              aria-label="Cancel delete"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
-                        </>
+                        </div>
+                      ) : (
+                        <div className="flex items-center">
+                          <button
+                            type="button"
+                            onClick={() => onChatSelect(chat.id)}
+                            aria-current={activeChat === chat.id ? 'true' : undefined}
+                            className="min-w-0 flex-1 rounded-lg p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <h3 className="truncate text-sm font-medium">{chat.title}</h3>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {chat.messages.length} messages · {formatDate(chat.updatedAt)}
+                            </p>
+                          </button>
+                          <div className="flex items-center gap-0.5 pr-2 opacity-100 transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100">
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              onClick={() => startEdit(chat)}
+                              aria-label={`Rename ${chat.title}`}
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-destructive hover:text-destructive"
+                              onClick={() => {
+                                cancelEdit();
+                                setConfirmingDelete(chat.id);
+                              }}
+                              aria-label={`Delete ${chat.title}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </div>
                       )}
                     </div>
                   ))
                 )}
               </div>
-            </ScrollArea>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </div>
+      </aside>
     </>
   );
 }
